@@ -54,7 +54,7 @@ def eval_transform(pre: dict = EVAL_PREPROCESS) -> v2.Compose:
 
 
 def train_transform(size: int = 224) -> v2.Compose:
-    """Whole-scene crops + strong lighting jitter (time-of-day confound, CLAUDE.md §4).
+    """Whole-scene crops + strong lighting jitter (time-of-day confound, docs/WRITEUP.md).
 
     Brightness/hue are jittered hard; contrast/saturation only moderately
     because they are haze cues themselves.

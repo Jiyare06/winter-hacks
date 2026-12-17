@@ -18,7 +18,7 @@ from hazeml.metrics import summarize
 from hazeml.model import build_model
 from hazeml.traqid import assign_split, load_traqid
 
-# Hour buckets for the time-of-day confound (CLAUDE.md §4).
+# Hour buckets for the time-of-day confound.
 TIME_OF_DAY = (("morning (<11)", 0, 11), ("midday (11-15)", 11, 15), ("evening (>=15)", 15, 24))
 
 

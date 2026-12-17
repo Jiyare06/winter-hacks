@@ -1,6 +1,6 @@
 # Outdoor decision rules
 
-Applied to the CPCB-style AQI (CLAUDE.md §5) of the chosen source (`air.used`), and to each 3-hour forecast slot for `best_window`. Code: `DECISION_RULES` in `combine.py`. The same thresholds apply to every profile (school / worker / general); the profile only changes the advice wording.
+Applied to the CPCB-style AQI of the chosen source (`air.used`), and to each 3-hour forecast slot for `best_window`. Code: `DECISION_RULES` in `combine.py`. The same thresholds apply to every profile (school / worker / general); the profile only changes the advice wording.
 
 | CPCB AQI | Category | CPCB health statement | `outdoor` | `reason_code` |
 |---|---|---|---|---|

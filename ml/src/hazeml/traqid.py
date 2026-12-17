@@ -1,4 +1,4 @@
-"""TRAQID metadata loader + calendar-date split (CLAUDE.md §4).
+"""TRAQID metadata loader + calendar-date split.
 
 Reads only TRAQID.csv; image paths are built from the `Image` id, never by
 listing the image folders. Labels are recomputed from raw PM with hazeml.aqi.

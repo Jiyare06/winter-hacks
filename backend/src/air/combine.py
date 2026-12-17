@@ -1,11 +1,11 @@
 """Combine WAQI (measured) and CAMS (modelled) into the contract's `air`, `forecast_today`,
 `forecast_tomorrow` and `decision`.
 
-Rules (CLAUDE.md §3; rule table with CPCB health statements in decision_rules.md):
+Rules (docs/WRITEUP.md; rule table with CPCB health statements in decision_rules.md):
 - Source: measured if the station is <= 25 km away and updated < 3 h ago, else modelled. Both are returned.
 - Confidence: high = same band in both and station <= 25 km; medium = only one of those;
   low = neither, or modelled only.
-- Decision window = the profile's outdoor hours (school 07-17, worker 06-19, general 06-21):
+- Decision window = the profile's outdoor hours (school 07-17, worker 06-19, practice 06-18, general 06-21):
   before/inside today's hours -> today from now (decision.for = "today"); after today's hours ->
   tomorrow's hours (decision.for = "tomorrow").
 - outdoor = rule on the WORST AQI in the window: the forecast slots overlapping it, plus the current
@@ -36,7 +36,8 @@ CORRECTION_NOTE = (f"so this uses the CAMS model estimate with PM2.5/PM10 scaled
                    "0.8x ground stations in Delhi, Hyderabad and Patna, daily PM2.5, 2023-24).")
 
 # Hours (local) in which a profile would go outdoors; best_window is clipped to these.
-PROFILE_WINDOWS = {"school": (7, 17), "worker": (6, 19), "general": (6, 21)}
+# "practice" = winter sports practice (e.g. a campus cricket team): early-morning nets through to dusk.
+PROFILE_WINDOWS = {"school": (7, 17), "worker": (6, 19), "practice": (6, 18), "general": (6, 21)}
 
 # (upper AQI bound inclusive, outdoor, reason_code)
 DECISION_RULES = ((100, "yes", "aqi_le_100"), (200, "limit", "aqi_101_200"), (math.inf, "no", "aqi_gt_200"))
@@ -212,7 +213,7 @@ def combine(measured: dict | None, modelled: dict | None, forecast: list[dict], 
 def air_for(lat: float, lon: float, token: str | None, now: datetime | None = None, profile: str = "general") -> dict:
     """Fetch both sources and combine. A failing source becomes None plus a caveat."""
     now = now or datetime.now().astimezone()
-    measured, nearest, waqi_note = None, None, None
+    measured, nearest, waqi_note, nearest_far = None, None, None, None
     if token:
         try:
             measured, nearest = waqi.lookup(lat, lon, token)
@@ -220,6 +221,7 @@ def air_for(lat: float, lon: float, token: str | None, now: datetime | None = No
                 waqi_note = "Nearest WAQI station reports no PM2.5 or PM10."
         except waqi.NoStationError as e:
             waqi_note = no_station_note(e.nearest)
+            nearest_far = e.nearest
         except Exception as e:  # invalid key, HTTP error, timeout: a real "unavailable"
             waqi_note = f"WAQI unavailable ({type(e).__name__}: {e})."
     else:
@@ -238,4 +240,26 @@ def air_for(lat: float, lon: float, token: str | None, now: datetime | None = No
     out = combine(measured, modelled, forecast, now, profile,
                   corrected=scale != 1.0 and modelled is not None, waqi_note=waqi_note, nearest=nearest)
     out["caveats"] = list(dict.fromkeys(out["caveats"] + notes))
+    out["station"] = station_info(measured, nearest or nearest_far, now)
     return out
+
+
+def station_info(measured: dict | None, nearest: dict | None, now: datetime) -> dict | None:
+    """Structured "where is the nearest station and when did it last report" (for comparing places side by side).
+
+    -> {name, dist_km, updated_at|None, age_min|None, usable, kind} or None when we know of no station at all.
+    kind: "reporting" (WAQI reading, maybe far/stale), "silent" (official station not reporting to WAQI)."""
+    if measured is not None:
+        updated = measured["updated_at"]
+        return {"name": measured["station"], "dist_km": measured["dist_km"], "updated_at": updated,
+                "age_min": _age_min(updated, now), "usable": station_usable(measured, now), "kind": "reporting"}
+    if nearest is not None:
+        name = nearest.get("station") or ", ".join(x for x in (nearest.get("code"), nearest.get("city")) if x)
+        updated = nearest.get("updated_at")
+        return {"name": name, "dist_km": nearest["dist_km"], "updated_at": updated,
+                "age_min": _age_min(updated, now) if updated else None, "usable": False, "kind": "silent"}
+    return None
+
+
+def _age_min(updated_at: str, now: datetime) -> int:
+    return max(int((now - datetime.fromisoformat(updated_at)).total_seconds() // 60), 0)

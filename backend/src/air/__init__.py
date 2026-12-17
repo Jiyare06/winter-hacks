@@ -1,1 +1,1 @@
-"""Air quality for a location: WAQI station + CAMS (Open-Meteo), combined per CLAUDE.md §3."""
+"""Air quality for a location: WAQI station + CAMS (Open-Meteo), combined per docs/WRITEUP.md"""

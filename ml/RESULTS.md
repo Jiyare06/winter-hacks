@@ -5,7 +5,7 @@ All numbers are copied from files in `ml/runs/` (gitignored; regenerate with the
 ## 1. Image → AQI band: negative result (Thu 8 Oct 2026)
 
 **Question:** can a phone/dashcam image tell the CPCB-style AQI band (Good/Satisfactory · Moderate/Poor · Very Poor/Severe) on a day or place the model hasn't seen?
-**Answer on our data: no.** This is why the product doesn't estimate AQI from images (CLAUDE.md §3/§4).
+**Answer on our data: no.** This is why the product doesn't estimate AQI from images.
 
 Data: TRAQID day/front (13,789 frames, **17 dates**, Hyderabad dashcam); India/Nepal `All_img` (12,240 frames, 115 moments, 8 locations incl. Biratnagar, Nepal). Labels recomputed from PM2.5/PM10 with `hazeml.aqi`.
 

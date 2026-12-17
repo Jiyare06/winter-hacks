@@ -1,6 +1,6 @@
 """Build src/air/official_stations.json (code, city, state, lat, lon) from the stations dataset.
 
-    uv run python build_station_index.py        # reads $DATA_DIR/stations/stations.csv (CLAUDE.md §6.3)
+    uv run python build_station_index.py        # reads $DATA_DIR/stations/stations.csv
 
 Used only to tell "no official station near you" apart from "official stations exist but aren't reporting to
 WAQI" (WAQI's geo feed and map hide stations that stopped reporting). Source: Kaggle "India AQI 2010-2024"

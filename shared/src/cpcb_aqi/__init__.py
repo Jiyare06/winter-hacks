@@ -1,4 +1,4 @@
-"""CPCB-style AQI from PM2.5 / PM10 (CLAUDE.md §5). Shared by ml/ and backend/."""
+"""CPCB-style AQI from PM2.5 / PM10. Shared by ml/ and backend/."""
 
 from cpcb_aqi.aqi import (
     BANDS,

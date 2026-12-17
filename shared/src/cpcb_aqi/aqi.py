@@ -1,4 +1,4 @@
-"""CPCB-style AQI from PM2.5 / PM10 (CLAUDE.md §5).
+"""CPCB-style AQI from PM2.5 / PM10.
 
 Every dataset's labels are recomputed with these functions so they share one
 definition. "CPCB-style": the official AQI uses 24-h averages and >= 3

@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -14,6 +15,7 @@ BUCKET = os.environ["BUCKET_NAME"]
 PROFILES = {"school", "worker", "general"}
 EXTENSIONS = {"video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov"}
 URL_EXPIRY_S = 300
+JOB_TTL_S = 7 * 86400  # DynamoDB TTL, same as the S3 lifecycle for clips and audio
 
 s3 = boto3.client("s3", region_name=REGION, config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
 table = boto3.resource("dynamodb", region_name=REGION).Table(TABLE)
@@ -51,7 +53,8 @@ def handler(event, context):
     key = f"uploads/{job_id}.{EXTENSIONS[content_type]}"
     # Numbers as strings: boto3's DynamoDB serializer rejects floats.
     table.put_item(Item={"job_id": job_id, "status": "pending", "lat": str(lat), "lon": str(lon), "profile": profile,
-                         "created_at": datetime.now(timezone.utc).isoformat(), "s3_key": key})
+                         "created_at": datetime.now(timezone.utc).isoformat(), "s3_key": key,
+                         "expires_at": int(time.time()) + JOB_TTL_S})
     url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": content_type},
                                     ExpiresIn=URL_EXPIRY_S)
     return _resp(201, {"job_id": job_id, "upload_url": url})

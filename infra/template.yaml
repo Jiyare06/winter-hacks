@@ -1,21 +1,34 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  HazeBusters skeleton: HTTP API (create/get job) -> presigned S3 upload -> container Lambda processor
-  (frames + stub causes + air from WAQI/CAMS + template advice) -> DynamoDB. Region: ap-south-1.
+  HazeBusters (Winter Hacks): HTTP API -> presigned S3 upload -> container Lambda processor (quality gate,
+  smoke/fire + YOLO ONNX, air from WAQI/CAMS, Bedrock advice, Polly audio) -> DynamoDB; plus Clear Air Window:
+  POST /compare (ground comparison), /watches (SNS email alerts) and an hourly EventBridge Scheduler watcher.
+  Ops: SQS dead-letter queue, CloudWatch alarms + dashboard, X-Ray tracing. Region: ap-south-1.
 
 Parameters:
   WaqiToken:
     Type: String
     NoEcho: true
     Description: WAQI API token (from .env, via samconfig.toml parameter_overrides)
+  OpsEmail:
+    Type: String
+    Default: ""
+    Description: Optional email for operational alarms (processor errors, dead-letter queue). Empty = no subscription.
+
+Conditions:
+  HasOpsEmail: !Not [!Equals [!Ref OpsEmail, ""]]
 
 Globals:
   Function:
     Architectures: [x86_64]
+    Tracing: Active  # AWS X-Ray: one trace per request across API -> Lambda -> DynamoDB/S3/Bedrock/Polly/SNS
     Environment:
       Variables:
         TABLE_NAME: !Ref JobsTable
+        READINGS_TABLE: !Ref ReadingsTable
+        WATCHES_TABLE: !Ref WatchesTable
+        ALERTS_TOPIC_ARN: !Ref AlertsTopic
         # Name string, not !Ref UploadsBucket: avoids the bucket <-> processor circular dependency.
         BUCKET_NAME: !Sub "${AWS::StackName}-uploads-${AWS::AccountId}"
 
@@ -30,7 +43,7 @@ Resources:
         ThrottlingRateLimit: 5
       CorsConfiguration:
         AllowOrigins: ["*"]
-        AllowMethods: [GET, POST, OPTIONS]
+        AllowMethods: [GET, POST, DELETE, OPTIONS]
         AllowHeaders: [content-type]
 
   JobsTable:
@@ -43,6 +56,83 @@ Resources:
       KeySchema:
         - AttributeName: job_id
           KeyType: HASH
+      TimeToLiveSpecification:  # jobs expire with their clips/audio (7 days); create_job sets expires_at
+        AttributeName: expires_at
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # Clear Air Window: cache of air snapshots per ~1 km cell (pk "cache#<cell>#<profile>", 20 min) and the hourly
+  # station-vs-CAMS validation log (pk "hist#<cell>", sk = hour, 30 days). Both expire through TTL.
+  ReadingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # Saved sets of grounds to watch (21-day TTL); the watcher stores the last alert state here.
+  WatchesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: watch_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: watch_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # One topic for all alert emails; each subscription filters on the watch_id message attribute.
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: HazeBusters
+      KmsMasterKeyId: alias/aws/sns
+
+  OpsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: HazeBusters ops
+
+  OpsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasOpsEmail
+    Properties:
+      TopicArn: !Ref OpsTopic
+      Protocol: email
+      Endpoint: !Ref OpsEmail
+
+  # Failed async processor invocations land here instead of disappearing (MaximumRetryAttempts is 0).
+  ProcessorDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600  # 14 days
+      SqsManagedSseEnabled: true
+
+  # Pure-Python air logic (backend/src/air + shared cpcb_aqi + hb_common) for the zip Lambdas.
+  # Build it first: python infra/build_layer.py
+  AirLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub "${AWS::StackName}-air"
+      ContentUri: layers/air/
+      CompatibleRuntimes: [python3.12]
+      RetentionPolicy: Delete
 
   UploadsBucket:
     Type: AWS::S3::Bucket
@@ -131,8 +221,7 @@ Resources:
       Environment:
         Variables:
           WAQI_TOKEN: !Ref WaqiToken
-          # Amazon Nova 2 Lite (global profile). Anthropic models need a Marketplace subscription this account
-          # can't make; to switch back: in.anthropic.claude-haiku-4-5-20251001-v1:0 (+ its IAM ARNs).
+          # Amazon Nova 2 Lite (global cross-region inference profile).
           BEDROCK_MODEL_ID: global.amazon.nova-2-lite-v1:0
       Policies:
         - DynamoDBCrudPolicy:
@@ -158,6 +247,10 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:bedrock:ap-south-1::foundation-model/amazon.nova-2-lite-v1:0"
       EventInvokeConfig:
         MaximumRetryAttempts: 0  # the handler records failures itself; retries would reprocess the clip
+        DestinationConfig:
+          OnFailure:  # crashes/timeouts before the handler could mark the job failed
+            Type: SQS
+            Destination: !GetAtt ProcessorDLQ.Arn
       Events:
         Upload:
           Type: S3
@@ -174,6 +267,191 @@ Resources:
       Dockerfile: infra/processor/Dockerfile
       DockerTag: python3.12-v2
 
+  CompareFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/compare/
+      Handler: app.handler
+      Runtime: python3.12
+      MemorySize: 512
+      Timeout: 29  # HTTP API's own limit is 30 s
+      Layers: [!Ref AirLayer]
+      Environment:
+        Variables:
+          WAQI_TOKEN: !Ref WaqiToken
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReadingsTable
+      Events:
+        Compare:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /compare
+            Method: POST
+
+  WatchesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/watches/
+      Handler: app.handler
+      Runtime: python3.12
+      MemorySize: 256
+      Timeout: 10
+      Layers: [!Ref AirLayer]
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WatchesTable
+        - Statement:
+            - Effect: Allow
+              Action: [sns:Subscribe, sns:Unsubscribe]
+              Resource: "*"  # Unsubscribe takes a subscription ARN, not the topic; Subscribe is limited below
+              Condition:
+                StringEqualsIfExists:
+                  sns:Protocol: email
+      Events:
+        Create:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /watches
+            Method: POST
+        Get:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /watches/{id}
+            Method: GET
+        Delete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /watches/{id}
+            Method: DELETE
+
+  # Hourly in daylight, Indian time: 06:00-19:00 IST, every day of the winter.
+  WatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/watcher/
+      Handler: app.handler
+      Runtime: python3.12
+      MemorySize: 512
+      Timeout: 300
+      Layers: [!Ref AirLayer]
+      Environment:
+        Variables:
+          WAQI_TOKEN: !Ref WaqiToken
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WatchesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReadingsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+      Events:
+        Hourly:
+          Type: ScheduleV2  # Amazon EventBridge Scheduler
+          Properties:
+            Name: !Sub "${AWS::StackName}-clear-air-window"
+            Description: Check saved grounds and email when a clear-air window opens or closes
+            ScheduleExpression: cron(0 6-19 * * ? *)
+            ScheduleExpressionTimezone: Asia/Kolkata
+            RetryPolicy:
+              MaximumRetryAttempts: 1
+              MaximumEventAgeInSeconds: 900  # an hour-old check is useless; the next run covers it
+
+  # --- Operations: alarms -> OpsTopic, one dashboard ------------------------------------------------------
+
+  ProcessorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Clip processor Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref ProcessorFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsTopic]
+
+  ProcessorDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Clip jobs that crashed before being marked failed
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt ProcessorDLQ.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsTopic]
+
+  WatcherErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Clear Air Window watcher failed or could not check some watches
+      Metrics:
+        - Id: lambda
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions: [{Name: FunctionName, Value: !Ref WatcherFunction}]
+            Period: 3600
+            Stat: Sum
+        - Id: watches
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: HazeBusters
+              MetricName: WatchErrors
+              Dimensions: [{Name: Function, Value: watcher}]
+            Period: 3600
+            Stat: Sum
+        - Id: total
+          Expression: FILL(lambda, 0) + FILL(watches, 0)
+          ReturnData: true
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsTopic]
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${AWS::StackName}"
+      DashboardBody: !Sub |
+        {"widgets": [
+          {"type": "text", "x": 0, "y": 0, "width": 24, "height": 2,
+           "properties": {"markdown": "## HazeBusters (Winter Hacks)\nClip checks, Clear Air Window comparisons and hourly alerts. Region ${AWS::Region}."}},
+          {"type": "metric", "x": 0, "y": 2, "width": 12, "height": 6,
+           "properties": {"title": "Lambda invocations", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+             "metrics": [["AWS/Lambda", "Invocations", "FunctionName", "${ProcessorFunction}"],
+                         ["...", "${CompareFunction}"], ["...", "${WatcherFunction}"], ["...", "${CreateJobFunction}"]]}},
+          {"type": "metric", "x": 12, "y": 2, "width": 12, "height": 6,
+           "properties": {"title": "Errors + dead-letter queue", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+             "metrics": [["AWS/Lambda", "Errors", "FunctionName", "${ProcessorFunction}"],
+                         ["...", "${CompareFunction}"], ["...", "${WatcherFunction}"],
+                         ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${ProcessorDLQ.QueueName}", {"stat": "Maximum"}]]}},
+          {"type": "metric", "x": 0, "y": 8, "width": 12, "height": 6,
+           "properties": {"title": "Clear Air Window (hourly)", "region": "${AWS::Region}", "stat": "Sum", "period": 3600,
+             "metrics": [["HazeBusters", "WatchesChecked", "Function", "watcher"], [".", "AlertsSent", ".", "."],
+                         [".", "WeakDataGrounds", ".", "."], [".", "CacheHits", ".", "."]]}},
+          {"type": "metric", "x": 12, "y": 8, "width": 12, "height": 6,
+           "properties": {"title": "Processor duration (ms)", "region": "${AWS::Region}", "period": 300,
+             "metrics": [["AWS/Lambda", "Duration", "FunctionName", "${ProcessorFunction}", {"stat": "p50"}],
+                         ["...", {"stat": "p90"}], ["...", "${CompareFunction}", {"stat": "p90"}]]}}
+        ]}
+
 Outputs:
   ApiUrl:
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
@@ -183,3 +461,13 @@ Outputs:
     Value: !Ref JobsTable
   ProcessorFunctionName:
     Value: !Ref ProcessorFunction
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
+  WatchesTableName:
+    Value: !Ref WatchesTable
+  ReadingsTableName:
+    Value: !Ref ReadingsTable
+  ProcessorDLQUrl:
+    Value: !Ref ProcessorDLQ
+  DashboardUrl:
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${AWS::StackName}"

@@ -1,6 +1,6 @@
 """Bedrock (Converse) advice: structured facts in, {"en", "hi"} out, validated before use.
 
-The model only phrases facts our pipeline computed (CLAUDE.md §4): every number in its output must already be in the
+The model only phrases facts our pipeline computed: every number in its output must already be in the
 facts, the AQI must appear in both languages, Hindi must be Devanagari, length is capped, and nothing extra is
 allowed (no keys beyond en/hi, no text around the JSON, no markdown or line breaks). Any failure raises
 AdviceRejected (or the boto error), and advice.build falls back to the template.

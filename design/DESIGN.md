@@ -1,6 +1,8 @@
 # HazeBusters Design System
 
-Instructions for Claude: follow this file for every UI change in HazeBusters. If a request conflicts with it, say so and ask before deviating.
+Follow this file for every UI change in HazeBusters. If a change conflicts with it, discuss it before deviating.
+
+> **Winter Hacks update:** the live PWA (`frontend/`, plain HTML/CSS/JS) now uses a winter palette: night-sky navy `#12324a`, ice blue `#3a8fc4`, frost `#dcecf7`, brand `#1f5f8b`. The AQI colours below are unchanged.
 
 ## 1. Product context
 

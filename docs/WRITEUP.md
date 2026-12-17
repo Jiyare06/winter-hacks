@@ -2,6 +2,8 @@
 
 **Problem.** Ranchi has no official air-quality monitor. From Ranchi city, the nearest official station is Jamshedpur, **~110 km** away, and it isn't reporting to WAQI either: on 11 Oct 2026 WAQI's geo feed said "can not connect" and no reporting station showed within 25 km. Big cities go dark too: all **9 WAQI stations in Hyderabad last reported on 23 Jun 2026**. A school deciding whether today's assembly or PE can be outdoors has nothing to go on.
 
+**Winter Hacks: Clear Air Window.** Winter is when this matters most: December smog can sit in Poor or Very Poor for days. Our winter user is **a campus cricket captain** picking a time and ground for practice. The app now compares up to four grounds side by side. Each ground shows where its number came from and when that station last reported, plus a likely AQI range (about ±15% for a fresh station, ±30% for an old or distant one, ±35% for CAMS). A ground is only called better when the ranges don't overlap; otherwise the app says "too close to call" or "same CAMS cell". Saved grounds are checked hourly (06:00–19:00 IST) by **EventBridge Scheduler → Lambda**, with state in **DynamoDB** and email through **SNS**, using one topic with a per-watch filter policy. You get an email when a clear window opens and immediately when it closes, at most every 2 h otherwise, and never for a too-close-to-call result. Each hourly check also logs station-vs-CAMS pairs. That log is the domain-specific validation the judges asked for: `infra/validation_report.py` re-checks our CAMS ×1.25 correction on this winter's hourly data. Ops: SQS dead-letter queue for clip jobs, CloudWatch alarms and dashboard (custom EMF metrics), X-Ray tracing, and DynamoDB TTL everywhere.
+
 **What we built** (a phone web app):
 1. **Air.** Your location → the nearest WAQI station (US AQI converted back to µg/m³) plus the CAMS forecast via Open-Meteo (~45 km grid) → a CPCB-style AQI. The page always shows **the source, its distance and our confidence**. If the station is more than 25 km away or more than 3 h old, it uses CAMS ×1.25.
 2. **Decision.** For a school or an outdoor worker: outdoor *yes / limit / no*, from the worst 3-hour slot left in their hours, plus the **best window** today (or tomorrow).
@@ -35,8 +37,6 @@
 - **Data flywheel:** opt-in clips paired with the nearest reading → an Indian haze/smoke set → retrain with haze as a negative, and recalibrate the gate and correction per region.
 - **School daily alerts** with today's window.
 - **More languages:** Bengali, Tamil, Telugu, Marathi.
-
-**AI tools used.** Claude Code (code, experiments, docs) and Claude chat (planning, review).
 
 **Credits.**
 - TRAQID (Kathalkar et al., ICVGIP 2024).

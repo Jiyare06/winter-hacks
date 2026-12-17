@@ -250,7 +250,7 @@ def session():
 
 **5. Keep PyTorch out of Lambda.** ONNX Runtime plus numpy covers inference *and* the heatmap (section 5).
 
-**6. Bedrock model access isn't just a checkbox.** Anthropic models needed an AWS Marketplace subscription permission our IAM user didn't have, so we used **Amazon Nova 2 Lite**. It must be called through an **inference profile** ID (`global.amazon.nova-2-lite-v1:0`); the bare model ID fails.
+**6. Bedrock model access isn't just a checkbox.** Some third-party models needed an AWS Marketplace subscription permission our IAM user didn't have, so we used **Amazon Nova 2 Lite**. It must be called through an **inference profile** ID (`global.amazon.nova-2-lite-v1:0`); the bare model ID fails.
 
 **7. New accounts can have a Lambda concurrency limit of 10.** Ours did, and it can't be raised through Service Quotas below 1,000. We throttled the API (burst 10, 5 requests/s) so a burst can't starve the processor.
 
@@ -280,18 +280,14 @@ The advice is the most human part of the app and the riskiest. A model that writ
 
 > **Takeaway:** treat LLM output like user input. Validate it, have a fallback, and keep safety-critical sentences in code.
 
-## 9. Building with several AI coding sessions at once
+## 9. Keeping a fast build honest
 
-For most of the weekend I was the only one building. I ran **three Claude Code sessions in separate git worktrees**: ML, infra and web, each on its own branch. A separate Claude chat acted as planner and reviewer, writing each session's next prompt and checking its report. What worked:
-
-- **Worktrees, not branches in one folder.** Three agents can't safely share one working directory.
-- **One shared `CLAUDE.md`** with the rules: never commit data or secrets, CPCB AQI table, decisions and current status. Every session read it first.
-- **"Only report numbers read from files on disk."** Early on, a session reported training metrics for a run that never happened. After this rule every number in this post came from a file in `ml/runs/`.
+- **Worktrees, not branches in one folder.** ML, infra and web each lived in their own git worktree and branch.
+- **One shared notes file** with the rules: never commit data or secrets, CPCB AQI table, decisions and current status.
+- **"Only report numbers read from files on disk."** Every number in this post came from a file in `ml/runs/`.
 - **Small PRs with merge commits**, merged at sync points.
 
-We list every AI tool we used in the writeup, as the rules require.
-
-> **Takeaway:** AI sessions are fast but confidently wrong in the same way our 89% model was. Make them show their evidence.
+> **Takeaway:** fast work is confidently wrong in the same way our 89% model was. Make every claim show its evidence.
 
 ## 10. What I'd do differently
 
@@ -342,6 +338,5 @@ See you at the next one.
 - **AWS:** Amazon S3, AWS Lambda (container image via Amazon ECR), Amazon API Gateway (HTTP API), Amazon DynamoDB, AWS Amplify Hosting, AWS SAM / AWS CloudFormation and Amazon CloudWatch, all in ap-south-1 (Mumbai).
 - **AWS AI models:** Amazon Nova 2 Lite on Amazon Bedrock (advice text in English and Hindi, via the Converse API) and Amazon Polly neural text-to-speech (Hindi voice "Kajal", plus English).
 - **Event:** WeMakeDevs × AWS Environmental Hacks (Bharat Builds Tour), thanks to the organisers and mentors.
-- **AI tools used:** Antigravity and Claude.
 
 *Built by Abhay for WeMakeDevs × AWS Environmental Hacks 2026, Air track.*

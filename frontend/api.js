@@ -77,3 +77,28 @@
 
   window.api = { contentType, createJob, upload, poll };
 })();
+
+// Clear Air Window: synchronous ground comparison and email watches (no clip involved).
+(function () {
+  async function send(method, path, body) {
+    const base = (window.API_BASE || "").replace(/\/+$/, "");
+    if (!base) throw new Error("API_BASE is not set in config.js.");
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* non-JSON error page */ }
+    if (!res.ok) throw new Error((data && data.error) || `Server error (${res.status}).`);
+    return data;
+  }
+
+  window.windowApi = {
+    compare: (profile, grounds) => send("POST", "/compare", { profile, grounds }),
+    watch: (payload) => send("POST", "/watches", payload),
+    getWatch: (id) => send("GET", `/watches/${encodeURIComponent(id)}`),
+    stopWatch: (id) => send("DELETE", `/watches/${encodeURIComponent(id)}`),
+  };
+})();

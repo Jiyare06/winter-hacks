@@ -2,7 +2,7 @@
 (function () {
   const BANDS = ["Good/Satisfactory", "Moderate/Poor", "Very Poor/Severe"];  // shared/cpcb_aqi BANDS
 
-  // CPCB categories by upper AQI bound (CLAUDE.md §5).
+  // CPCB categories by upper AQI bound (shared/cpcb_aqi).
   const CATEGORIES = [[50, "Good"], [100, "Satisfactory"], [200, "Moderate"], [300, "Poor"], [400, "Very Poor"], [Infinity, "Severe"]];
 
   function category(aqi) {

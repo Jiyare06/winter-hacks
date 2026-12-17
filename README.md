@@ -4,7 +4,7 @@
 
 Built for **Winter Hacks**, in collaboration with **AWS Builder Center**. Theme: *winter and the festive season*. Our "one person, one moment": **a campus cricket captain during a spell of December smog**, picking a time and ground for practice.
 
-**Live demo:** https://main.dxwuap9t49si3.amplifyapp.com · **Demo video:** https://youtu.be/rxz5jJ9uge0 · Write-up: [`docs/WRITEUP.md`](docs/WRITEUP.md)
+**Code:** https://github.com/Jiyare06/winter-hacks · **Live demo:** https://main.dxwuap9t49si3.amplifyapp.com · **Demo video:** https://youtu.be/rxz5jJ9uge0 · Write-up: [`docs/WRITEUP.md`](docs/WRITEUP.md)
 
 ## What it does
 

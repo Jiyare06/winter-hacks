@@ -18,7 +18,7 @@ This post covers what we built instead, and everything that fought back along th
 - **On AWS:** presigned uploads, a SAM circular dependency, a 10-second Lambda init limit, Bedrock inference profiles and more. 12 gotchas with fixes below.
 - **LLMs should phrase your numbers, not produce them.** Validate every output and keep a template fallback.
 
-**Links:** [Live app](https://main.dxwuap9t49si3.amplifyapp.com) · [GitHub repo](https://github.com/ASR222/hazebusters) · [Demo video](VIDEO_LINK)
+**Links:** [Live app](https://main.dxwuap9t49si3.amplifyapp.com) · [GitHub repo](https://github.com/Jiyare06/winter-hacks) · [Demo video](VIDEO_LINK)
 
 ---
 
@@ -329,7 +329,7 @@ See you at the next one.
 
 ---
 
-**Try it:** [main.dxwuap9t49si3.amplifyapp.com](https://main.dxwuap9t49si3.amplifyapp.com) · **Code (AGPL-3.0):** [github.com/ASR222/hazebusters](https://github.com/ASR222/hazebusters) · **Video:** [VIDEO_LINK](VIDEO_LINK)
+**Try it:** [main.dxwuap9t49si3.amplifyapp.com](https://main.dxwuap9t49si3.amplifyapp.com) · **Code (AGPL-3.0):** [github.com/Jiyare06/winter-hacks](https://github.com/Jiyare06/winter-hacks) · **Video:** [VIDEO_LINK](VIDEO_LINK)
 
 **Credits:**
 
